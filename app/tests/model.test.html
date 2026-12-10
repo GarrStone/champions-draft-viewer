@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Model tests</title>
+<style>body{font:15px system-ui;margin:16px}.ok{color:#137333}.bad{color:#c5221f;font-weight:600}li{margin:4px 0}</style></head>
+<body><h1>Model tests</h1><p id="sum">Running…</p><ul id="out"></ul><pre id="stats"></pre>
+<script type="module">
+import { runSuite } from './suite.js';
+const get = f => fetch(`./fixtures/${f}`).then(r => r.json());
+const [dex, moves, regulation] = await Promise.all(['champions-dex.json','champions-moves.json','m-d.json'].map(get));
+const { model, results } = runSuite({ dex, moves, regulation });
+const out = document.getElementById('out');
+for (const r of results) { const li = document.createElement('li'); li.className = r.ok ? 'ok' : 'bad';
+  li.textContent = `${r.ok ? '✔' : '✘'} ${r.name}${r.detail ? ' — ' + r.detail : ''}`; out.append(li); }
+const failed = results.filter(r => !r.ok).length;
+document.getElementById('sum').innerHTML = `<b class="${failed ? 'bad' : 'ok'}">${results.length - failed}/${results.length} passed</b>`;
+document.getElementById('stats').textContent = JSON.stringify(model.stats, null, 2);
+</script></body></html>

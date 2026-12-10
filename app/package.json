@@ -1,0 +1,1 @@
+{ "private": true, "type": "module", "description": "Only here so Node can run tests/run-node.js. GitHub Pages ignores it." }
