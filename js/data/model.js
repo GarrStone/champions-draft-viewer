@@ -1,7 +1,7 @@
 // model.js — turns the raw JSON into what the UI needs:
 //   entries  : one per list row (base species, regional forms, Paldean Tauros, Rotoms)
 //   combos   : one per (gen, type) pair, listing entry ids
-// Pure function: no fetching, no DOM. Tested by tests/run-node.js and tests/model.test.html.
+// Pure function: no fetching, no DOM.
 import { CONFIG } from '../config.js';
 import { classifyForm, formLabel } from './forms.js';
 
@@ -19,6 +19,25 @@ export function genFromDex(num, cfg = CONFIG) {
   return i === -1 ? null : i + 1;
 }
 
+// Some scraped text was double-encoded (e.g. "rowÃ¢â¬âfirst"). Repair it when possible.
+export function fixText(s) {
+  if (!s || !/[ÃÂâ]/.test(s)) return s || '';
+  let out = s;
+  for (let i = 0; i < 3 && /[ÃÂâ][\u0080-\u00ff]/.test(out); i++) {
+    if ([...out].some(c => c.charCodeAt(0) > 255)) break;
+    try {
+      const next = new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(out, c => c.charCodeAt(0)));
+      out = next;
+    } catch { break; }
+  }
+  // Anything still broken: strip the stray mojibake characters.
+  return out.replace(/[Ââ][\u0080-\u00ff]*/g, '—').replace(/Ã[\u0080-\u00ff]*/g, '')
+    .replace(/—[€”\u0080-\u009f]+/g, '—');
+}
+
+// "Protean (Standard)" -> "Protean"
+export const abilityKey = s => s.replace(/\s*\(.*\)\s*$/, '').trim();
+
 function need(obj, key, where) {
   if (obj == null || obj[key] == null) {
     throw new DataShapeError(`Expected field "${key}" in ${where}. The data format may have changed — check fields in config.js.`);
@@ -26,15 +45,16 @@ function need(obj, key, where) {
   return obj[key];
 }
 
-export function buildModel({ dex, moves, regulation }, cfg = CONFIG) {
+export function buildModel({ dex, moves, abilities, regulation }, cfg = CONFIG) {
   const F = cfg.fields;
   const warnings = [];
   const speciesMap = need(dex, F.dexRoot, 'the Pokédex file');
   const moveMap = need(moves, F.movesRoot, 'the moves file');
+  const abilityMap = abilities ? need(abilities, F.abilitiesRoot, 'the abilities file') : {};
 
   // --- Legality ---------------------------------------------------------------
   const legalList = (regulation?.[F.regLegal] || []).map(p => p.name);
-  const legal = legalList.length ? new Set(legalList) : null;     // null = everything legal
+  const legal = legalList.length ? new Set(legalList) : null;
   const banned = new Set((regulation?.[F.regBanned] || []).map(p => p.name));
   const allSpeciesNames = new Set(Object.values(speciesMap).map(s => s[F.speciesName]));
   for (const n of legalList) if (!allSpeciesNames.has(n)) warnings.push(`Regulation lists "${n}" but it isn't in the Pokédex file.`);
@@ -44,23 +64,39 @@ export function buildModel({ dex, moves, regulation }, cfg = CONFIG) {
   const usedIds = new Set();
   const uniqueId = base => { let id = base, n = 2; while (usedIds.has(id)) id = `${base}-${n++}`; usedIds.add(id); return id; };
 
-  const resolveMoves = names => names.map(n => {
+  const moveCache = new Map();
+  const resolveMove = n => {
+    if (moveCache.has(n)) return moveCache.get(n);
     const m = moveMap[n];
     if (!m) warnings.push(`Move "${n}" not found in moves file.`);
-    return m ? { name: n, type: m.type, category: m.category, power: m.basePower, accuracy: m.accuracy, pp: m.pp, description: m.description }
-             : { name: n, type: null, category: null, power: null, accuracy: null, pp: null, description: '' };
-  });
+    const r = m ? { name: n, type: m.type, category: m.category, power: m.basePower, accuracy: m.accuracy, pp: m.pp, description: fixText(m.description) }
+                : { name: n, type: null, category: null, power: null, accuracy: null, pp: null, description: '' };
+    moveCache.set(n, r);
+    return r;
+  };
+  const resolveAbility = raw => {
+    const key = abilityKey(raw);
+    const a = abilityMap[key];
+    if (abilities && !a) warnings.push(`Ability "${key}" not found in abilities file.`);
+    const note = raw !== key ? raw.slice(key.length).trim().replace(/^\(|\)$/g, '') : '';
+    return { name: key, note, effect: a ? fixText(a[F.abilityEffect]) : '', isNew: !!(a && a[F.abilityIsNew]) };
+  };
 
-  const toForm = (raw, speciesName, isBase, kind, speciesMoves) => ({
-    name: raw[F.formName],
-    label: formLabel(raw[F.formName], speciesName, isBase, cfg),
-    kind,                                   // 'base' | 'switcher' | 'mega' | 'separate'
-    types: need(raw, F.types, raw[F.formName]),
-    abilities: raw[F.abilities] || [],
-    stats: need(raw, F.baseStats, raw[F.formName]),
-    weightKg: raw[F.weight] ?? null,
-    moves: resolveMoves(raw[F.moves] || speciesMoves),
-  });
+  const spriteKeyFor = (name, num) => cfg.spriteIds[name] ?? cfg.guessedSpriteKeys?.[name] ?? num;
+
+  const toForm = (raw, speciesName, num, isBase, kind, speciesMoves) => {
+    const name = raw[F.formName];
+    const label = formLabel(name, speciesName, isBase, cfg);
+    return {
+      name, label, slug: slugify(label), kind,               // 'base' | 'switcher' | 'mega' | 'separate'
+      types: need(raw, F.types, name),
+      abilities: (raw[F.abilities] || []).map(resolveAbility),
+      stats: need(raw, F.baseStats, name),
+      weightKg: raw[F.weight] ?? null,
+      moves: (raw[F.moves] || speciesMoves).map(resolveMove),
+      spriteKey: spriteKeyFor(name, num),
+    };
+  };
 
   for (const [key, sp] of Object.entries(speciesMap)) {
     const speciesName = need(sp, F.speciesName, `species "${key}"`);
@@ -73,13 +109,11 @@ export function buildModel({ dex, moves, regulation }, cfg = CONFIG) {
     const speciesMoves = sp[F.moves] || [];
     const baseRaw = rawForms[0];
 
-    const baseForms = [];   // shown in the base entry's switcher (base, switchers, megas)
-    const separate = [];    // become their own entries
-
-    // base label only gets the override when there's something to switch between
+    const baseForms = [];
+    const separate = [];
     const baseLabelNeeded = rawForms.slice(1).some(f => ['switcher', 'flag'].includes(classifyForm(f, baseRaw, speciesName, cfg).kind));
-    const baseForm = toForm(baseRaw, speciesName, true, 'base', speciesMoves);
-    if (!baseLabelNeeded) baseForm.label = baseRaw[F.formName];
+    const baseForm = toForm(baseRaw, speciesName, num, true, 'base', speciesMoves);
+    if (!baseLabelNeeded) { baseForm.label = baseRaw[F.formName]; baseForm.slug = slugify(baseForm.label); }
     baseForms.push(baseForm);
 
     for (const raw of rawForms.slice(1)) {
@@ -87,31 +121,31 @@ export function buildModel({ dex, moves, regulation }, cfg = CONFIG) {
       const c = classifyForm(raw, baseRaw, speciesName, cfg);
       if (c.kind === 'mega') {
         if (banned.has(name)) continue;
-        baseForms.push(toForm(raw, speciesName, false, 'mega', speciesMoves));
+        baseForms.push(toForm(raw, speciesName, num, false, 'mega', speciesMoves));
       } else if (c.kind === 'separate') {
         if (banned.has(name)) continue;
         separate.push({ raw, gen: c.gen ?? gen, region: c.region || null });
       } else {
         if (c.kind === 'flag') warnings.push(`${name} changes type but has no rule; kept as a switcher form of ${speciesName}.`);
-        baseForms.push(toForm(raw, speciesName, false, 'switcher', speciesMoves));
+        baseForms.push(toForm(raw, speciesName, num, false, 'switcher', speciesMoves));
       }
     }
+    // Order in the switcher: base, other forms, then Megas.
+    baseForms.sort((a, b) => (a.kind === 'mega') - (b.kind === 'mega'));
 
-    const group = [];
-    const baseEntry = {
+    const group = [{
       id: uniqueId(slugify(speciesName)), name: speciesName, species: speciesName, num, gen,
       types: baseForm.types, kind: 'base', regionalOrigin: null,
       hasMega: baseForms.some(f => f.kind === 'mega'),
-      forms: baseForms, related: [],
-    };
-    group.push(baseEntry);
+      forms: baseForms, related: [], spriteKey: baseForm.spriteKey,
+    }];
     for (const s of separate) {
-      const f = toForm(s.raw, speciesName, false, 'separate', speciesMoves);
-      f.label = f.name;
+      const f = toForm(s.raw, speciesName, num, false, 'separate', speciesMoves);
+      f.label = f.name; f.slug = slugify(f.name);
       group.push({
         id: uniqueId(slugify(f.name)), name: f.name, species: speciesName, num, gen: s.gen,
         types: f.types, kind: 'separate', regionalOrigin: s.region,
-        hasMega: false, forms: [f], related: [],
+        hasMega: false, forms: [f], related: [], spriteKey: f.spriteKey,
       });
     }
     for (const e of group) {

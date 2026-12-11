@@ -1,13 +1,15 @@
-// main.js — start-up and app shell.
-// Phase 2: Browse tree (both orders, collapse/expand all), tab bar, placeholder detail sheet.
+// main.js — start-up and app shell: Browse tree, tab bar, detail sheet.
 import { loadAll, DataLoadError } from './data/load.js';
 import { buildModel, DataShapeError } from './data/model.js';
 import { createTree } from './ui/tree.js';
-import { esc, typeChip } from './ui/html.js';
+import { renderDetail } from './ui/detail.js';
+import { installSpriteFallbacks } from './ui/sprites.js';
+import { esc } from './ui/html.js';
 import { loadPrefs, savePrefs } from './state/prefs.js';
-import { onRoute } from './router.js';
+import { onRoute, consumeReplace } from './router.js';
 
 const app = document.getElementById('app');
+installSpriteFallbacks();
 
 async function start() {
   app.innerHTML = '<p class="status">Loading Pokémon data…</p>';
@@ -73,17 +75,35 @@ function renderShell(model, stale) {
 
   let lastTab = 'browse';
   let scrollBeforeSheet = 0;
+  // How many history entries the sheet has added since leaving the list, so
+  // Close can step back to the list instead of to the previous Pokémon.
+  let detailDepth = 0;
   const sheet = app.querySelector('#sheet');
+  const closeSheet = () => {
+    if (detailDepth > 0) history.go(-detailDepth);
+    else location.hash = `#/${lastTab}`;  // opened directly from a shared link
+  };
+
   onRoute(route => {
     if (route.view === 'detail') {
-      const e = model.entryById.get(route.id);
-      scrollBeforeSheet = scrollY;
-      renderSheetPlaceholder(sheet, e, model, lastTab);
+      // Each sheet history entry remembers its depth (history.state), so Back/Forward stay correct.
+      const replaced = consumeReplace();
+      let depth = history.state?.depth;
+      if (depth == null) {
+        if (sheet.hidden) { scrollBeforeSheet = scrollY; depth = sheet.dataset.ready ? 1 : 0; }
+        else depth = replaced ? detailDepth : detailDepth + 1;
+        history.replaceState({ depth }, '');
+      } else if (sheet.hidden) {
+        scrollBeforeSheet = scrollY;
+      }
+      detailDepth = depth;
+      renderDetail(sheet, model, route, { onClose: closeSheet });
       sheet.hidden = false;
       document.body.classList.add('sheet-open');
-      sheet.querySelector('.sheet-close')?.focus();
       return;
     }
+    sheet.dataset.ready = '1';
+    detailDepth = 0;
     const wasOpen = !sheet.hidden;
     sheet.hidden = true;
     document.body.classList.remove('sheet-open');
@@ -95,24 +115,6 @@ function renderShell(model, stale) {
     app.querySelector('.topbar .controls').hidden = route.view !== 'browse';
     if (wasOpen) scrollTo(0, scrollBeforeSheet); // come back to the same spot in the list
   });
-}
-
-// Phase 4 replaces this with the full detail sheet.
-function renderSheetPlaceholder(sheet, e, model, backTab) {
-  const back = `#/${backTab}`;
-  if (!e) {
-    sheet.innerHTML = `<div class="sheet-h"><a class="sheet-close" href="${back}" aria-label="Close">✕</a><h2 id="sheet-title">Not found</h2></div>
-      <p class="pad">No Pokémon with that link.</p>`;
-    return;
-  }
-  sheet.innerHTML = `<div class="sheet-h"><a class="sheet-close" href="${back}" aria-label="Close">✕</a>
-      <h2 id="sheet-title">${esc(e.name)}</h2></div>
-    <div class="pad">
-      <p>${e.types.map(typeChip).join(' ')} <span class="muted">#${e.num} · ${esc(model.combos.get(`g${e.gen}-${e.types[0].toLowerCase()}`).region)}</span></p>
-      <p class="muted">Forms: ${e.forms.map(f => esc(f.label)).join(', ')}</p>
-      ${e.related.length ? `<p class="muted">Related: ${e.related.map(id => `<a href="#/pokemon/${esc(id)}">${esc(model.entryById.get(id).name)}</a>`).join(', ')}</p>` : ''}
-      <p class="muted">Stats, abilities and moves arrive in Phase 4.</p>
-    </div>`;
 }
 
 function renderError(e) {

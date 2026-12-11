@@ -1,14 +1,13 @@
 // tree.js — the nested dropdown list used by Browse (and later Mine).
 //   order 'region': Region > Type(combo) > Pokémon
 //   order 'type'  : Type > Region(combo) > Pokémon
-// Open/closed state lives in a Set of CLOSED ids, so everything is open by default.
-// The combo header has an empty .mark-slot that Phase 3 fills with the mark control,
-// kept as a separate button from the expand/collapse toggle.
+// Open/closed state is a Set of CLOSED ids, so everything is open by default.
+// The combo header has an empty .mark-slot for the mark control (Phase 4),
+// kept separate from the expand/collapse button.
 import { CONFIG } from '../config.js';
 import { esc, typeChip } from './html.js';
-import { listSprite } from './sprites.js';
+import { spriteImg } from './sprites.js';
 
-// Build the plain data structure for either order. Exported for tests.
 export function buildGroups(model, order, cfg = CONFIG) {
   const gens = cfg.regions.map((r, i) => ({ gen: i + 1, region: r }));
   const combo = (g, t) => model.combos.get(`g${g}-${t.toLowerCase()}`);
@@ -34,7 +33,7 @@ export function createTree(container, model, { order, onChange } = {}) {
     return `${filled.length} combos · ${mons} Pokémon`;
   }
 
-  function comboHtml(c, order) {
+  function comboHtml(c) {
     const n = c.entryIds.length;
     const label = order === 'type'
       ? `<span class="combo-title">${esc(c.region)}</span><span class="muted">Gen ${c.gen}</span>`
@@ -43,7 +42,7 @@ export function createTree(container, model, { order, onChange } = {}) {
     const rows = c.entryIds.map(id => {
       const e = model.entryById.get(id);
       return `<li><a class="row" href="#/pokemon/${esc(e.id)}">
-        ${listSprite(e)}
+        ${spriteImg('list', e.spriteKey, e.num)}
         <span class="row-name">${esc(e.name)}${e.hasMega ? '<span class="mega" title="Has a Mega Evolution">M</span>' : ''}</span>
         <span class="row-types">${e.types.map(typeChip).join('')}</span></a></li>`;
     }).join('');
@@ -70,7 +69,7 @@ export function createTree(container, model, { order, onChange } = {}) {
           <span class="chev" aria-hidden="true"></span>${head}
           <span class="summary">${groupSummary(g)}</span>
         </button>
-        <div class="grp-b" id="b-${g.id}">${g.combos.map(c => comboHtml(c, order)).join('')}</div>
+        <div class="grp-b" id="b-${g.id}">${g.combos.map(comboHtml).join('')}</div>
       </section>`;
     }).join('');
   }

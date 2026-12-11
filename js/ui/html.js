@@ -1,7 +1,7 @@
 // html.js — tiny helpers shared by the UI modules.
 import { CONFIG } from '../config.js';
 
-export const esc = s => String(s).replace(/[&<>"']/g, c =>
+export const esc = s => String(s ?? '').replace(/[&<>"']/g, c =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 // Light backgrounds get dark text so chips stay readable.

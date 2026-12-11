@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sprite path check</title>
+<style>
+ body{font:15px system-ui;margin:16px;max-width:900px} table{border-collapse:collapse;width:100%;font-size:13px}
+ td,th{border-bottom:1px solid #ddd;padding:6px;text-align:left;vertical-align:middle} img{max-width:72px;max-height:72px}
+ .ok{color:#137333;font-weight:700}.bad{color:#c5221f} code{word-break:break-all}
+</style></head>
+<body>
+<h1>Sprite path check</h1>
+<p>Tries each candidate sprite path for a few Pokémon and shows which ones load. Paths that load for most rows are safe to use in <code>js/config.js → sprites</code>.</p>
+<table><thead><tr><th>Pattern</th><th>Loaded</th><th>Samples</th></tr></thead><tbody id="out"></tbody></table>
+<script type="module">
+import { CONFIG } from '../js/config.js';
+const root = CONFIG.sprites.root;
+const champ = `${root}/pokemon/versions/generation-ix/champions`;
+// Base species, regional form, Rotom, classic Mega, new Champions Mega.
+const keys = [6, 260, 10100, 10009, 10034, 10304, 1013];
+const patterns = [...new Set([
+  ...CONFIG.sprites.list, ...CONFIG.sprites.detail,
+  '{root}/pokemon/versions/generation-ix/champions/icons/{key}.webp',
+  '{root}/pokemon/versions/generation-ix/champions/animated/{key}.webp',
+  '{root}/pokemon/versions/generation-ix/champions/animated/{key}.gif',
+  '{root}/pokemon/versions/generation-ix/champions/{key}.gif',
+  '{root}/pokemon/other/home/{key}.png',
+])];
+const out = document.getElementById('out');
+for (const p of patterns) {
+  const tr = document.createElement('tr');
+  tr.innerHTML = `<td><code>${p}</code></td><td class="n">…</td><td class="s"></td>`;
+  out.append(tr);
+  let ok = 0, done = 0;
+  for (const k of keys) {
+    const img = new Image();
+    img.src = p.replace('{root}', root).replace('{key}', k).replace('{num}', k);
+    img.title = String(k);
+    const finish = good => {
+      done++; if (good) { ok++; tr.querySelector('.s').append(img); }
+      tr.querySelector('.n').innerHTML = `<span class="${ok ? 'ok' : 'bad'}">${ok}/${keys.length}</span>${done < keys.length ? '…' : ''}`;
+    };
+    img.onload = () => finish(true); img.onerror = () => finish(false);
+  }
+}
+void champ;
+</script></body></html>
