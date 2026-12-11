@@ -1,11 +1,12 @@
-// mine.js — the Mine tab: manage player names, pick whose combos to show,
-// share or clear the board, and a filtered tree of that player's combos.
+// taken.js — the Taken tab: manage player names, pick whose combos to show,
+// share or clear the board, and a tree of that player's combos.
+// The search filter from the top bar also applies here (getFilter).
 import { esc } from './html.js';
 import { nameColor, MAX_NAME_LEN } from '../state/board.js';
 import { createTree } from './tree.js';
 import { loadPrefs, savePrefs } from '../state/prefs.js';
 
-export function createMine(container, model, board, { onMark, onShare }) {
+export function createTaken(container, model, board, { onMark, onShare, getFilter }) {
   let editing = false;
   let tree = null;
 
@@ -50,10 +51,17 @@ export function createMine(container, model, board, { onMark, onShare }) {
       <div class="mine-tree"></div>`;
 
     if (sel) {
+      const outer = getFilter?.();   // { combo, entry, active } from main.js
+      const hasAny = board.combosOf(sel).length > 0;
       tree = createTree(container.querySelector('.mine-tree'), model, {
         order: loadPrefs().order, board, onMark,
-        filter: c => board.markOf(c.id) === sel,
-        emptyText: `${esc(sel)} hasn't taken any combos yet. Tap <b>Open</b> on a combo in Browse to mark it.`,
+        filter: {
+          combo: c => board.markOf(c.id) === sel && (!outer?.combo || outer.combo(c)),
+          entry: outer?.active ? outer.entry : null,
+        },
+        emptyText: !hasAny
+          ? `${esc(sel)} hasn't taken any combos yet. Tap <b>Open</b> on a combo in Browse to mark it.`
+          : `None of ${esc(sel)}'s Pokémon match the current search.`,
       });
     } else tree = null;
   }
@@ -86,5 +94,5 @@ export function createMine(container, model, board, { onMark, onShare }) {
   });
 
   render();
-  return { render, setOrder: () => render() };
+  return { render, setOrder: () => render(), count: () => tree ? tree.count() : 0 };
 }

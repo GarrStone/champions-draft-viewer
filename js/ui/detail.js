@@ -7,6 +7,7 @@ import { spriteImg, typeIcon } from './sprites.js';
 import { detailHash, replaceHash } from '../router.js';
 import { loadPrefs, savePrefs } from '../state/prefs.js';
 import { nameColor } from '../state/board.js';
+import { formHas } from '../state/filter.js';
 
 const STATS = [['hp', 'HP'], ['atk', 'Atk'], ['def', 'Def'], ['spa', 'Sp. Atk'], ['spd', 'Sp. Def'], ['spe', 'Speed']];
 const CAT = { Physical: 'Phys', Special: 'Spec', Status: 'Status' };
@@ -16,7 +17,7 @@ const statColor = v => v < 60 ? '#e8743b' : v < 90 ? '#f2c14e' : v < 120 ? '#7cc
 let moveQuery = '';
 let currentKey = '';
 
-export function renderDetail(sheet, model, { id, form: formSlug }, { onClose, board }) {
+export function renderDetail(sheet, model, { id, form: formSlug }, { onClose, board, filter, index }) {
   const e = model.entryById.get(id);
   if (!e) {
     sheet.innerHTML = `<div class="sheet-h"><button type="button" class="sheet-close" aria-label="Close">✕</button>
@@ -35,10 +36,28 @@ export function renderDetail(sheet, model, { id, form: formSlug }, { onClose, bo
   const total = s => STATS.reduce((n, [k]) => n + (s[k] || 0), 0);
   const showDelta = form.kind === 'mega' && form !== base;
 
+  // --- Search-filter highlights -------------------------------------------------
+  const wantMoves = filter?.moves || [];
+  const wantAbilities = filter?.abilities || [];
+  const has = (f, kind, name) => index ? formHas(index, f, kind, name)
+    : (kind === 'moves' ? f.moves : f.abilities).some(x => x.name === name);
+  const formHits = f => wantMoves.filter(m => has(f, 'moves', m)).length + wantAbilities.filter(a => has(f, 'abilities', a)).length;
+  const wants = [...wantAbilities.map(n => ['abilities', 'Ability', n]), ...wantMoves.map(n => ['moves', 'Move', n])];
+  const filterBox = wants.length ? `
+    <div class="filter-box"><b>Your filter</b><ul>
+      ${wants.map(([kind, label, n]) => {
+        if (has(form, kind, n)) return `<li class="ok"><span aria-hidden="true">✓</span> ${label}: ${esc(n)}</li>`;
+        const others = e.forms.filter(f => has(f, kind, n));
+        return `<li class="no"><span aria-hidden="true">–</span> ${label}: ${esc(n)}${others.length
+          ? ` <span class="muted">· on ${others.map(f => `<a href="${detailHash(e.id, f === base ? '' : f.slug)}" data-replace>${esc(f.label)}</a>`).join(', ')}</span>`
+          : ' <span class="muted">· not on this Pokémon</span>'}</li>`;
+      }).join('')}
+    </ul></div>` : '';
+
   const switcher = e.forms.length > 1 ? `
     <div class="forms" role="tablist" aria-label="Forms">
-      ${e.forms.map(f => `<a role="tab" class="form-chip${f.kind === 'mega' ? ' is-mega' : ''}" href="${detailHash(e.id, f === base ? '' : f.slug)}"
-          aria-selected="${f === form}" data-replace>${esc(f.label)}</a>`).join('')}
+      ${e.forms.map(f => { const hits = wants.length ? formHits(f) : 0; return `<a role="tab" class="form-chip${f.kind === 'mega' ? ' is-mega' : ''}${hits ? ' has-hit' : ''}" href="${detailHash(e.id, f === base ? '' : f.slug)}"
+          aria-selected="${f === form}" data-replace${hits ? ` title="Matches ${hits} of your filters"` : ''}>${esc(f.label)}</a>`; }).join('')}
     </div>` : '';
 
   const statRows = STATS.map(([k, label]) => {
@@ -51,7 +70,8 @@ export function renderDetail(sheet, model, { id, form: formSlug }, { onClose, bo
   const tDelta = showDelta ? total(form.stats) - total(base.stats) : 0;
 
   const abilities = form.abilities.map(a => `
-    <li class="ability"><div class="ability-h"><b>${esc(a.name)}</b>
+    <li class="ability${wantAbilities.includes(a.name) ? ' hit' : ''}"><div class="ability-h"><b>${esc(a.name)}</b>
+      ${wantAbilities.includes(a.name) ? '<span class="badge-hit">Filter match</span>' : ''}
       ${a.note ? `<span class="muted">(${esc(a.note)})</span>` : ''}
       ${a.isNew ? '<span class="badge-new">New in Champions</span>' : ''}</div>
       ${a.effect ? `<p>${esc(a.effect)}</p>` : '<p class="muted">No description in the data.</p>'}</li>`).join('');
@@ -77,6 +97,7 @@ export function renderDetail(sheet, model, { id, form: formSlug }, { onClose, bo
           </dl>
         </div>
       </div>
+      ${filterBox}
       ${form.kind === 'mega' ? `<p class="note">Megas aren't drafted on their own: drafting ${esc(e.name)} gives access to this form. Its types don't change which combos ${esc(e.name)} belongs to.</p>` : ''}
       ${form.kind === 'switcher' && form.types.join() !== e.types.join() ? `<p class="note">This form's typing doesn't change which combos ${esc(e.name)} belongs to.</p>` : ''}
 
@@ -126,8 +147,10 @@ export function renderDetail(sheet, model, { id, form: formSlug }, { onClose, bo
       sort === 'type' ? (typeOrder[a.type] ?? 99) - (typeOrder[b.type] ?? 99) || a.name.localeCompare(b.name)
       : sort === 'power' ? (b.power ?? -1) - (a.power ?? -1) || a.name.localeCompare(b.name)
       : a.name.localeCompare(b.name));
+    // Moves from the search filter go first, highlighted.
+    ms = [...ms.filter(m => wantMoves.includes(m.name)), ...ms.filter(m => !wantMoves.includes(m.name))];
     list.innerHTML = ms.length ? ms.map(m => `
-      <li class="move"><details>
+      <li class="move${wantMoves.includes(m.name) ? ' hit' : ''}"><details>
         <summary>
           <span class="move-name">${esc(m.name)}</span>
           ${m.type ? typeChip(m.type) : ''}

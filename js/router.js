@@ -1,6 +1,6 @@
 // router.js — hash routes (GitHub Pages has no server-side routing).
-//   #/browse                         Browse tab (default)
-//   #/mine                           Mine tab
+//   #/browse?<filter>                Browse tab (default); filter params in state/filter.js
+//   #/taken?<filter>                 Taken tab (#/mine still works for old links)
 //   #/pokemon/<id>                   Detail sheet
 //   #/pokemon/<id>?form=<form-slug>  Detail sheet on a specific form (e.g. mega-x)
 //   #/share/<board>                  Load a shared board (see state/share.js)
@@ -11,8 +11,8 @@ export function parseRoute(hash = location.hash) {
   const parts = path.split('/').filter(Boolean).map(decodeURIComponent);
   const params = new URLSearchParams(query);
   if (parts[0] === 'pokemon' && parts[1]) return { view: 'detail', id: parts[1], form: params.get('form') };
-  if (parts[0] === 'mine') return { view: 'mine' };
-  return { view: 'browse' };
+  if (parts[0] === 'taken' || parts[0] === 'mine') return { view: 'taken', query };
+  return { view: 'browse', query };
 }
 
 export const detailHash = (id, formSlug) => `#/pokemon/${encodeURIComponent(id)}${formSlug ? `?form=${encodeURIComponent(formSlug)}` : ''}`;

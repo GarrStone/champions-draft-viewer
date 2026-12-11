@@ -5,8 +5,15 @@ Static site for GitHub Pages: no build step, no backend.
 
 ## Status
 - Phase 1: data layer. Phase 2: Browse tree. Phase 3: detail sheet and sprites.
-- Phase 4: marks ("taken by [name]"), player names, Mine tab, share links.
-- Next (stretch): search/filter, group sorting, ability/move search.
+- Phase 4: marks ("taken by [name]"), player names, Taken tab (formerly Mine), share links.
+- Phase 5: search + filter chips (moves, abilities, types, region, Open only / Taken by), all ANDed.
+- Later: base-stat filters, group sorting, move-property filters.
+
+## Search & filter links
+Filters live in the list URL, so a filtered view can be shared:
+`#/browse?q=rot&move=trick-room&ability=drought&type=fire&region=hoenn&open` (or `&taken=Sam`).
+Move/ability chips match if ANY form (including Megas) has them; the list shows "via Mega Y" when needed.
+Rules and URL format: `js/state/filter.js`.
 
 ## Board & share links
 - The board (names + marks) is saved per device in localStorage (`champdex:board:v1`).
@@ -25,5 +32,5 @@ Static site for GitHub Pages: no build step, no backend.
 run `python tools/build_sprite_ids.py` from the project folder after updating the CSV or dex fixture.
 
 ## Tests (from the project folder)
-- `node tests/run-node.js`, `node tests/tree.test.js`, `node tests/load.test.js`, `node tests/board.test.js`
+- `node tests/run-node.js`, `node tests/tree.test.js`, `node tests/load.test.js`, `node tests/board.test.js`, `node tests/filter.test.js`
 - In a browser: `python -m http.server`, then open `/tests/model.test.html` or `/tests/sprite-check.html`.

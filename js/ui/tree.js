@@ -1,4 +1,4 @@
-// tree.js — the nested dropdown list used by Browse and Mine.
+// tree.js — the nested dropdown list used by Browse and Taken.
 //   order 'region': Region > Type(combo) > Pokémon
 //   order 'type'  : Type > Region(combo) > Pokémon
 // Open/closed state is a Set of CLOSED ids, so everything is open by default.
@@ -34,40 +34,56 @@ export function markButton(comboId, name) {
 // options:
 //   board   : board from state/board.js (optional; no marks shown without it)
 //   onMark  : (comboId) => void, called when a mark button is tapped
-//   filter  : (combo) => boolean; when set, only matching non-empty combos are shown
-//             and groups left empty disappear
+//   filter  : { combo?: (combo) => boolean, entry?: (entry) => null | { via: [] } }
+//             When set, only combos passing `combo` that still contain at least one
+//             entry passing `entry` are shown; rows are narrowed to matching entries;
+//             groups left empty disappear.
+//   emptyText: HTML shown when the filter leaves nothing.
 //   onChange: called after expand/collapse changes
 export function createTree(container, model, { order, onChange, onMark, board, filter, emptyText } = {}) {
   const closed = new Set();
   let groups = [];
-  const visibleCombos = g => filter ? g.combos.filter(c => c.entryIds.length && filter(c)) : g.combos;
+  let matches = new Map(); // entryId -> { via } for the current filter
 
   function computeGroups() {
-    groups = buildGroups(model, order).map(g => ({ ...g, shown: visibleCombos(g) })).filter(g => g.shown.length);
+    matches = new Map();
+    const entryOk = id => {
+      if (!filter?.entry) return true;
+      if (!matches.has(id)) matches.set(id, filter.entry(model.entryById.get(id)));
+      return !!matches.get(id);
+    };
+    groups = buildGroups(model, order).map(g => ({
+      ...g,
+      shown: (filter ? g.combos.filter(c => c.entryIds.length && (!filter.combo || filter.combo(c))) : g.combos)
+        .map(c => ({ combo: c, ids: filter ? c.entryIds.filter(entryOk) : c.entryIds }))
+        .filter(x => !filter || x.ids.length),
+    })).filter(g => g.shown.length);
   }
 
   function groupSummary(g) {
-    const filled = g.shown.filter(c => c.entryIds.length);
+    const filled = g.shown.filter(x => x.combo.entryIds.length);
     if (filter || !board) {
-      const mons = new Set(filled.flatMap(c => c.entryIds)).size;
+      const mons = new Set(filled.flatMap(x => x.ids)).size;
       return `${filled.length} combo${filled.length === 1 ? '' : 's'} · ${mons} Pokémon`;
     }
-    const taken = filled.filter(c => board.markOf(c.id)).length;
+    const taken = filled.filter(x => board.markOf(x.combo.id)).length;
     return `${filled.length - taken} open${taken ? ` · ${taken} taken` : ''}`;
   }
 
-  function comboHtml(c) {
+  function comboHtml({ combo: c, ids }) {
     const n = c.entryIds.length;
     const label = order === 'type'
       ? `<span class="combo-title">${esc(c.region)}</span><span class="muted">Gen ${c.gen}</span>`
       : `<span class="combo-title">${typeChip(c.type)}</span>`;
     const isClosed = closed.has(c.id);
     const taken = board?.markOf(c.id);
-    const rows = c.entryIds.map(id => {
+    const rows = ids.map(id => {
       const e = model.entryById.get(id);
+      const via = matches.get(id)?.via || [];
       return `<li><a class="row" href="#/pokemon/${esc(e.id)}">
         ${spriteImg('list', e.spriteKey, e.num)}
-        <span class="row-name">${esc(e.name)}${e.hasMega ? '<span class="mega" title="Has a Mega Evolution">M</span>' : ''}</span>
+        <span class="row-name"><span class="row-n">${esc(e.name)}${e.hasMega ? '<span class="mega" title="Has a Mega Evolution">M</span>' : ''}</span>
+          ${via.length ? `<span class="via">via ${esc(via.join(', '))}</span>` : ''}</span>
         <span class="row-types">${e.types.map(typeChip).join('')}</span></a></li>`;
     }).join('');
     return `<section class="combo${n ? '' : ' empty'}${isClosed ? ' closed' : ''}${taken ? ' is-taken' : ''}" data-id="${c.id}"
@@ -76,7 +92,7 @@ export function createTree(container, model, { order, onChange, onMark, board, f
         <button type="button" class="toggle" data-toggle="${c.id}" aria-expanded="${!isClosed}"
           ${n ? '' : 'disabled'} aria-controls="b-${c.id}">
           <span class="chev" aria-hidden="true"></span>${label}
-          <span class="count">${n || 'none'}</span>
+          <span class="count">${filter && ids.length !== n ? `${ids.length}/${n}` : n || 'none'}</span>
         </button>
         <span class="mark-slot" data-combo="${c.id}">${n && board ? markButton(c.id, taken) : ''}</span>
       </div>
@@ -105,7 +121,7 @@ export function createTree(container, model, { order, onChange, onMark, board, f
     for (const g of groups) {
       const sum = container.querySelector(`[data-sum="${g.id}"]`);
       if (sum) sum.textContent = groupSummary(g);
-      for (const c of g.shown) {
+      for (const { combo: c } of g.shown) {
         const slot = container.querySelector(`.mark-slot[data-combo="${c.id}"]`);
         if (!slot || !c.entryIds.length || !board) continue;
         const taken = board.markOf(c.id);
@@ -133,7 +149,7 @@ export function createTree(container, model, { order, onChange, onMark, board, f
     onChange?.();
   });
 
-  const allIds = () => groups.flatMap(g => [g.id, ...g.shown.filter(c => c.entryIds.length).map(c => c.id)]);
+  const allIds = () => groups.flatMap(g => [g.id, ...g.shown.filter(x => x.combo.entryIds.length).map(x => x.combo.id)]);
 
   render();
   return {
@@ -141,7 +157,9 @@ export function createTree(container, model, { order, onChange, onMark, board, f
     collapseAll() { allIds().forEach(id => closed.add(id)); render(); onChange?.(); },
     expandAll() { closed.clear(); render(); onChange?.(); },
     setOrder(o) { order = o; closed.clear(); render(); onChange?.(); },
-    setFilter(f) { filter = f; render(); onChange?.(); },
+    // Filtering always shows everything expanded.
+    setFilter(f) { filter = f; closed.clear(); render(); onChange?.(); },
+    count: () => new Set(groups.flatMap(g => g.shown.flatMap(x => x.ids))).size,
     refresh: render,
     updateMarks,
   };
