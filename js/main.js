@@ -1,39 +1,118 @@
-// main.js — Phase 1 shell: load live data, build the model, show a summary or an error.
-// Phases 2+ replace renderSummary() with the Browse/Mine views.
-import { CONFIG } from './config.js';
+// main.js — start-up and app shell.
+// Phase 2: Browse tree (both orders, collapse/expand all), tab bar, placeholder detail sheet.
 import { loadAll, DataLoadError } from './data/load.js';
 import { buildModel, DataShapeError } from './data/model.js';
+import { createTree } from './ui/tree.js';
+import { esc, typeChip } from './ui/html.js';
+import { loadPrefs, savePrefs } from './state/prefs.js';
+import { onRoute } from './router.js';
 
 const app = document.getElementById('app');
-const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 async function start() {
   app.innerHTML = '<p class="status">Loading Pokémon data…</p>';
+  let model, data;
   try {
-    const data = await loadAll();
-    const model = buildModel(data);
-    window.__model = model; // handy for poking around in the browser console
-    renderSummary(model, data.stale);
+    data = await loadAll();
+    model = buildModel(data);
   } catch (e) {
-    renderError(e);
     console.error(e);
+    return renderError(e);
   }
+  window.__model = model; // handy for poking around in the browser console
+  if (model.warnings.length) console.warn('Data warnings:', model.warnings);
+  renderShell(model, data.stale);
 }
 
-function renderSummary(m, stale) {
-  const s = m.stats;
+function renderShell(model, stale) {
+  const prefs = loadPrefs();
   app.innerHTML = `
-    <h1>Champions Draft Dex</h1>
+    <header class="topbar">
+      <div class="topbar-row">
+        <h1>Draft Dex <span class="muted">${esc(model.regulationName)}</span></h1>
+      </div>
+      <div class="topbar-row controls">
+        <div class="seg" role="group" aria-label="Group by">
+          <button type="button" data-order="region">Region › Type</button>
+          <button type="button" data-order="type">Type › Region</button>
+        </div>
+        <button type="button" class="btn-ghost" id="collapse"></button>
+      </div>
+    </header>
     ${stale ? `<p class="banner">Offline: showing saved data from ${esc(stale.oldest.toLocaleString())}.</p>` : ''}
-    <div class="card"><h2>${esc(m.regulationName)}</h2>
-      <dl class="stats">
-        <dt>Species</dt><dd>${s.species}</dd>
-        <dt>List entries</dt><dd>${s.entries}</dd>
-        <dt>Combos with Pokémon</dt><dd>${s.combosNonEmpty} / ${s.combosTotal}</dd>
-        <dt>Rows (everything open)</dt><dd>${s.rows}</dd>
-        <dt>Mega forms</dt><dd>${s.megaForms}</dd>
-      </dl></div>
-    ${m.warnings.length ? `<div class="card"><h3>Data warnings</h3><ul>${m.warnings.map(w => `<li>${esc(w)}</li>`).join('')}</ul></div>` : ''}`;
+    <div id="view-browse" class="view"></div>
+    <div id="view-mine" class="view" hidden>
+      <div class="card"><h2>Mine</h2><p class="muted">Marks arrive in the next phase. Then this tab will show the combos taken by a chosen name.</p></div>
+    </div>
+    <nav class="tabbar" aria-label="Sections">
+      <a href="#/browse" data-tab="browse">Browse</a>
+      <a href="#/mine" data-tab="mine">Mine</a>
+    </nav>
+    <div id="sheet" class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title" hidden></div>`;
+
+  // Region/Type headers stick just under the top bar, whose height varies by device.
+  const topbar = app.querySelector('.topbar');
+  new ResizeObserver(() => document.documentElement.style.setProperty('--topbar-h', `${topbar.offsetHeight}px`)).observe(topbar);
+
+  const collapseBtn = app.querySelector('#collapse');
+  const syncControls = () => {
+    collapseBtn.textContent = tree.anyOpen() ? 'Collapse all' : 'Expand all';
+    app.querySelectorAll('[data-order]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.order === prefs.order)));
+  };
+  const tree = createTree(app.querySelector('#view-browse'), model, { order: prefs.order, onChange: () => syncControls() });
+  syncControls();
+
+  collapseBtn.addEventListener('click', () => (tree.anyOpen() ? tree.collapseAll() : tree.expandAll()));
+  app.querySelector('.seg').addEventListener('click', ev => {
+    const b = ev.target.closest('[data-order]');
+    if (!b || b.dataset.order === prefs.order) return;
+    prefs.order = b.dataset.order; savePrefs(prefs);
+    tree.setOrder(prefs.order);
+    scrollTo(0, 0);
+  });
+
+  let lastTab = 'browse';
+  let scrollBeforeSheet = 0;
+  const sheet = app.querySelector('#sheet');
+  onRoute(route => {
+    if (route.view === 'detail') {
+      const e = model.entryById.get(route.id);
+      scrollBeforeSheet = scrollY;
+      renderSheetPlaceholder(sheet, e, model, lastTab);
+      sheet.hidden = false;
+      document.body.classList.add('sheet-open');
+      sheet.querySelector('.sheet-close')?.focus();
+      return;
+    }
+    const wasOpen = !sheet.hidden;
+    sheet.hidden = true;
+    document.body.classList.remove('sheet-open');
+    lastTab = route.view;
+    for (const t of ['browse', 'mine']) {
+      app.querySelector(`#view-${t}`).hidden = t !== route.view;
+      app.querySelector(`[data-tab="${t}"]`).toggleAttribute('aria-current', t === route.view);
+    }
+    app.querySelector('.topbar .controls').hidden = route.view !== 'browse';
+    if (wasOpen) scrollTo(0, scrollBeforeSheet); // come back to the same spot in the list
+  });
+}
+
+// Phase 4 replaces this with the full detail sheet.
+function renderSheetPlaceholder(sheet, e, model, backTab) {
+  const back = `#/${backTab}`;
+  if (!e) {
+    sheet.innerHTML = `<div class="sheet-h"><a class="sheet-close" href="${back}" aria-label="Close">✕</a><h2 id="sheet-title">Not found</h2></div>
+      <p class="pad">No Pokémon with that link.</p>`;
+    return;
+  }
+  sheet.innerHTML = `<div class="sheet-h"><a class="sheet-close" href="${back}" aria-label="Close">✕</a>
+      <h2 id="sheet-title">${esc(e.name)}</h2></div>
+    <div class="pad">
+      <p>${e.types.map(typeChip).join(' ')} <span class="muted">#${e.num} · ${esc(model.combos.get(`g${e.gen}-${e.types[0].toLowerCase()}`).region)}</span></p>
+      <p class="muted">Forms: ${e.forms.map(f => esc(f.label)).join(', ')}</p>
+      ${e.related.length ? `<p class="muted">Related: ${e.related.map(id => `<a href="#/pokemon/${esc(id)}">${esc(model.entryById.get(id).name)}</a>`).join(', ')}</p>` : ''}
+      <p class="muted">Stats, abilities and moves arrive in Phase 4.</p>
+    </div>`;
 }
 
 function renderError(e) {
@@ -52,5 +131,4 @@ function renderError(e) {
   document.getElementById('retry').addEventListener('click', start);
 }
 
-void CONFIG;
 start();

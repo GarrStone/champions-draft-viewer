@@ -67,6 +67,14 @@ export const CONFIG = {
 
   megaPrefix: 'Mega ',
 
+  // Colours for type chips and combo headers.
+  typeColors: {
+    Normal: '#9fa19f', Fire: '#e62829', Water: '#2980ef', Electric: '#fac000', Grass: '#3fa129',
+    Ice: '#3dcef3', Fighting: '#ff8000', Poison: '#9141cb', Ground: '#915121', Flying: '#81b9ef',
+    Psychic: '#ef4179', Bug: '#91a119', Rock: '#afa981', Ghost: '#704170', Dragon: '#5060e1',
+    Dark: '#624d4e', Steel: '#60a1b8', Fairy: '#ef70ef',
+  },
+
   // --- Form switcher labels -------------------------------------------------
   // Label for the BASE form when a species has a switcher (data only has the species name).
   baseFormLabels: {
@@ -84,13 +92,17 @@ export const CONFIG = {
     'Tauros-Paldea-Combat': 'Paldean Combat',
   },
 
-  // --- Sprites (PLACEHOLDER — paths not yet verified, see README) -------------
+  // --- Sprites (PLACEHOLDER — paths not yet verified) ------------------------
+  // While null, lists show a placeholder disc with the dex number.
   sprites: {
     list: null,      // e.g. 'https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/{num}.png'
     form: null,      // same idea with {id}; needs formSpriteIds below
-    typeIcon: null,  // e.g. '.../types/generation-ix/scarlet-violet/{typeId}.png'
+    typeIcon: null,
   },
   formSpriteIds: {}, // 'Raichu-Alola': 10100, ... filled in once paths are verified
+
+  // localStorage key for UI preferences (tree order etc.)
+  prefsKey: 'champdex:prefs:v1',
 };
 
 // Build every candidate URL for a file path.
