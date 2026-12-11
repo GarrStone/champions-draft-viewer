@@ -5,7 +5,15 @@ Static site for GitHub Pages: no build step, no backend.
 
 ## Status
 - Phase 1: data layer. Phase 2: Browse tree. Phase 3: detail sheet and sprites.
-- Next: Phase 4, marks ("taken by [name]") and the Mine tab.
+- Phase 4: marks ("taken by [name]"), player names, Mine tab, share links.
+- Next (stretch): search/filter, group sorting, ability/move search.
+
+## Board & share links
+- The board (names + marks) is saved per device in localStorage (`champdex:board:v1`).
+- Share link format: `#/share/1_<names>_<marks>` (see `js/state/share.js`). Opening one replaces
+  the board on that phone; an Undo button appears for a few seconds.
+- Combo positions in the link depend on the order of `regions` and `types` in config.js.
+  If you ever reorder those, bump `SHARE_VERSION` in share.js so old links are rejected instead of misread.
 
 ## Common changes (all in `js/config.js`)
 - New regulation (M-E): `regulationId: 'm-e'`.
@@ -17,5 +25,5 @@ Static site for GitHub Pages: no build step, no backend.
 run `python tools/build_sprite_ids.py` from the project folder after updating the CSV or dex fixture.
 
 ## Tests (from the project folder)
-- `node tests/run-node.js`, `node tests/tree.test.js`, `node tests/load.test.js`
+- `node tests/run-node.js`, `node tests/tree.test.js`, `node tests/load.test.js`, `node tests/board.test.js`
 - In a browser: `python -m http.server`, then open `/tests/model.test.html` or `/tests/sprite-check.html`.

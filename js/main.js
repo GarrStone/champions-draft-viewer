@@ -7,6 +7,12 @@ import { installSpriteFallbacks } from './ui/sprites.js';
 import { esc } from './ui/html.js';
 import { loadPrefs, savePrefs } from './state/prefs.js';
 import { onRoute, consumeReplace } from './router.js';
+import { CONFIG } from './config.js';
+import { createBoard } from './state/board.js';
+import { encodeBoard, decodeBoard, shareUrl } from './state/share.js';
+import { createPicker } from './ui/picker.js';
+import { createMine } from './ui/mine.js';
+import { toast } from './ui/toast.js';
 
 const app = document.getElementById('app');
 installSpriteFallbacks();
@@ -43,14 +49,30 @@ function renderShell(model, stale) {
     </header>
     ${stale ? `<p class="banner">Offline: showing saved data from ${esc(stale.oldest.toLocaleString())}.</p>` : ''}
     <div id="view-browse" class="view"></div>
-    <div id="view-mine" class="view" hidden>
-      <div class="card"><h2>Mine</h2><p class="muted">Marks arrive in the next phase. Then this tab will show the combos taken by a chosen name.</p></div>
-    </div>
+    <div id="view-mine" class="view" hidden></div>
     <nav class="tabbar" aria-label="Sections">
       <a href="#/browse" data-tab="browse">Browse</a>
       <a href="#/mine" data-tab="mine">Mine</a>
     </nav>
-    <div id="sheet" class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title" hidden></div>`;
+    <div id="sheet" class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title" hidden></div>
+    <div id="picker"></div>`;
+
+  // --- Board (marks) -----------------------------------------------------------
+  const comboOrder = [];
+  for (let g = 1; g <= CONFIG.regions.length; g++) for (const t of CONFIG.types) comboOrder.push(`g${g}-${t.toLowerCase()}`);
+  const board = createBoard(new Set(comboOrder));
+  window.__board = board;
+  const picker = createPicker(app.querySelector('#picker'), model, board);
+  const onMark = (id, el) => picker.open(id, el);
+
+  async function onShare() {
+    const url = shareUrl(encodeBoard(board.snapshot(), comboOrder));
+    try {
+      if (navigator.share) { await navigator.share({ title: 'Draft board', url }); return; }
+    } catch (e) { if (e.name === 'AbortError') return; }
+    try { await navigator.clipboard.writeText(url); toast('Link copied. Paste it to your friends.'); }
+    catch { prompt('Copy this link:', url); }
+  }
 
   // Region/Type headers stick just under the top bar, whose height varies by device.
   const topbar = app.querySelector('.topbar');
@@ -61,7 +83,14 @@ function renderShell(model, stale) {
     collapseBtn.textContent = tree.anyOpen() ? 'Collapse all' : 'Expand all';
     app.querySelectorAll('[data-order]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.order === prefs.order)));
   };
-  const tree = createTree(app.querySelector('#view-browse'), model, { order: prefs.order, onChange: () => syncControls() });
+  const tree = createTree(app.querySelector('#view-browse'), model, { order: prefs.order, board, onMark, onChange: () => syncControls() });
+  const mine = createMine(app.querySelector('#view-mine'), model, board, { onMark, onShare });
+  let currentRoute = null;
+  board.subscribe(() => {
+    tree.updateMarks();
+    mine.render();
+    if (currentRoute?.view === 'detail') renderDetail(sheet, model, currentRoute, { onClose: closeSheet, board });
+  });
   syncControls();
 
   collapseBtn.addEventListener('click', () => (tree.anyOpen() ? tree.collapseAll() : tree.expandAll()));
@@ -70,6 +99,7 @@ function renderShell(model, stale) {
     if (!b || b.dataset.order === prefs.order) return;
     prefs.order = b.dataset.order; savePrefs(prefs);
     tree.setOrder(prefs.order);
+    mine.setOrder();
     scrollTo(0, 0);
   });
 
@@ -85,6 +115,19 @@ function renderShell(model, stale) {
   };
 
   onRoute(route => {
+    if (route.view === 'share') {
+      // Replace this phone's board with exactly what the link contains (Undo for a few seconds).
+      const res = decodeBoard(route.payload, comboOrder);
+      location.replace('#/mine');
+      if (res.error) { toast(res.error, { ms: 6000 }); return; }
+      const before = board.snapshot();
+      board.replace(res.board);
+      const taken = Object.keys(board.marks).length;
+      toast(`Board loaded: ${board.names.length} name${board.names.length === 1 ? '' : 's'}, ${taken} taken combo${taken === 1 ? '' : 's'}.`,
+        { action: 'Undo', onAction: () => board.replace(before), ms: 8000 });
+      return;
+    }
+    currentRoute = route;
     if (route.view === 'detail') {
       // Each sheet history entry remembers its depth (history.state), so Back/Forward stay correct.
       const replaced = consumeReplace();
@@ -97,7 +140,7 @@ function renderShell(model, stale) {
         scrollBeforeSheet = scrollY;
       }
       detailDepth = depth;
-      renderDetail(sheet, model, route, { onClose: closeSheet });
+      renderDetail(sheet, model, route, { onClose: closeSheet, board });
       sheet.hidden = false;
       document.body.classList.add('sheet-open');
       return;

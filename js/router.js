@@ -3,8 +3,10 @@
 //   #/mine                           Mine tab
 //   #/pokemon/<id>                   Detail sheet
 //   #/pokemon/<id>?form=<form-slug>  Detail sheet on a specific form (e.g. mega-x)
+//   #/share/<board>                  Load a shared board (see state/share.js)
 export function parseRoute(hash = location.hash) {
   const raw = hash.replace(/^#\/?/, '');
+  if (raw.startsWith('share/')) return { view: 'share', payload: raw.slice(6) }; // decoded by share.js
   const [path, query = ''] = raw.split('?');
   const parts = path.split('/').filter(Boolean).map(decodeURIComponent);
   const params = new URLSearchParams(query);

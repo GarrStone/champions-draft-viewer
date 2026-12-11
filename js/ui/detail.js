@@ -6,6 +6,7 @@ import { esc, typeChip } from './html.js';
 import { spriteImg, typeIcon } from './sprites.js';
 import { detailHash, replaceHash } from '../router.js';
 import { loadPrefs, savePrefs } from '../state/prefs.js';
+import { nameColor } from '../state/board.js';
 
 const STATS = [['hp', 'HP'], ['atk', 'Atk'], ['def', 'Def'], ['spa', 'Sp. Atk'], ['spd', 'Sp. Def'], ['spe', 'Speed']];
 const CAT = { Physical: 'Phys', Special: 'Spec', Status: 'Status' };
@@ -15,7 +16,7 @@ const statColor = v => v < 60 ? '#e8743b' : v < 90 ? '#f2c14e' : v < 120 ? '#7cc
 let moveQuery = '';
 let currentKey = '';
 
-export function renderDetail(sheet, model, { id, form: formSlug }, { onClose }) {
+export function renderDetail(sheet, model, { id, form: formSlug }, { onClose, board }) {
   const e = model.entryById.get(id);
   if (!e) {
     sheet.innerHTML = `<div class="sheet-h"><button type="button" class="sheet-close" aria-label="Close">✕</button>
@@ -80,7 +81,11 @@ export function renderDetail(sheet, model, { id, form: formSlug }, { onClose }) 
       ${form.kind === 'switcher' && form.types.join() !== e.types.join() ? `<p class="note">This form's typing doesn't change which combos ${esc(e.name)} belongs to.</p>` : ''}
 
       <h3>Draft combos</h3>
-      <div class="combo-chips">${combos.map(c => `<span class="combo-chip">${esc(c.region)} ${typeChip(c.type)}</span>`).join('')}</div>
+      <div class="combo-chips">${combos.map(c => {
+        const who = board?.markOf(c.id);
+        return `<span class="combo-chip">${esc(c.region)} ${typeChip(c.type)}${who
+          ? `<span class="taken-by" style="--nc:${nameColor(who)}">${esc(who)}</span>` : '<span class="muted">open</span>'}</span>`;
+      }).join('')}</div>
 
       <h3>Base stats</h3>
       <div class="stats">${statRows}
